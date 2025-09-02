@@ -3,151 +3,134 @@ package com.flowpay.upi.offline.plugins.ussd
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
+import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
-import android.telephony.TelephonyManager
-import android.content.pm.PackageManager
-import androidx.core.app.ActivityCompat
-import com.getcapacitor.Plugin
-import com.getcapacitor.PluginCall
-import com.getcapacitor.PluginMethod
+import androidx.annotation.RequiresPermission
+import com.getcapacitor.*
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
 import org.json.JSONArray
-import org.json.JSONObject
 
 @CapacitorPlugin(
     name = "USSDPlugin",
     permissions = [
-        Permission(
-            strings = [Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE],
-            alias = "phone"
-        )
+        Permission(strings = [Manifest.permission.CALL_PHONE], alias = "call"),
+        Permission(strings = [Manifest.permission.READ_PHONE_STATE], alias = "phoneState")
     ]
 )
 class USSDPlugin : Plugin() {
 
     @PluginMethod
-    fun dialUSSD(call: PluginCall) {
-        if (!hasPhonePermission()) {
-            requestPermissionForAlias("phone", call, "phonePermissionCallback")
-            return
-        }
-
-        val ussdCode = call.getString("ussdCode")
-        val simSlot = call.getInt("simSlot", 0)
-
-        if (ussdCode == null) {
-            call.reject("USSD code is required")
-            return
-        }
-
-        try {
-            val encodedCode = Uri.encode(ussdCode)
-            val intent = Intent(Intent.ACTION_CALL).apply {
-                data = Uri.parse("tel:$encodedCode")
-                if (simSlot != null && simSlot > 0) {
-                    // Handle dual SIM if needed
-                    putExtra("com.android.phone.extra.slot", simSlot)
-                }
-            }
-
-            if (intent.resolveActivity(context.packageManager) != null) {
-                context.startActivity(intent)
-                call.resolve()
-            } else {
-                call.reject("No app can handle USSD dialing")
-            }
-        } catch (e: Exception) {
-            call.reject("Failed to dial USSD: ${e.message}")
-        }
+    fun isUSSDSupported(call: PluginCall) {
+        val supported = true // Basic assumption; dialing supported on Android devices
+        val ret = JSObject()
+        ret.put("supported", supported)
+        call.resolve(ret)
     }
 
     @PluginMethod
     fun getDualSimInfo(call: PluginCall) {
-        if (!hasPhonePermission()) {
-            requestPermissionForAlias("phone", call, "phonePermissionCallback")
-            return
-        }
-
-        try {
-            val subscriptionManager = context.getSystemService(SubscriptionManager::class.java)
-            val telephonyManager = context.getSystemService(TelephonyManager::class.java)
-            
-            val simInfo = JSONArray()
-            
-            if (ActivityCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
-                val subscriptions = subscriptionManager?.activeSubscriptionInfoList
-                
-                subscriptions?.forEachIndexed { index, subInfo ->
-                    val simData = JSONObject().apply {
-                        put("slotIndex", subInfo.simSlotIndex)
-                        put("carrierName", subInfo.carrierName.toString())
-                        put("displayName", subInfo.displayName.toString())
-                        put("subscriptionId", subInfo.subscriptionId)
-                        put("isDefault", subInfo.simSlotIndex == 0)
-                    }
-                    simInfo.put(simData)
-                }
-            }
-
-            val result = JSONObject().apply {
-                put("isDualSim", simInfo.length() > 1)
-                put("simCount", simInfo.length())
-                put("simInfo", simInfo)
-            }
-
-            call.resolve(result)
+        val sm = activity.getSystemService(SubscriptionManager::class.java)
+        val list: List<SubscriptionInfo> = try {
+            sm.activeSubscriptionInfoList ?: emptyList()
+        } catch (e: SecurityException) {
+            emptyList()
         } catch (e: Exception) {
-            call.reject("Failed to get SIM info: ${e.message}")
+            emptyList()
         }
+        val ret = JSObject()
+        ret.put("isDualSim", list.size >= 2)
+        ret.put("simCount", list.size)
+        val sims = JSONArray()
+        list.forEach { info ->
+            val item = JSObject()
+            item.put("displayName", info.displayName?.toString() ?: "")
+            item.put("carrierName", info.carrierName?.toString() ?: "")
+            item.put("subscriptionId", info.subscriptionId)
+            sims.put(item)
+        }
+        ret.put("simInfo", sims)
+        call.resolve(ret)
     }
 
     @PluginMethod
+    fun checkPermissions(call: PluginCall) {
+        val ret = JSObject()
+        ret.put("call", hasPermission("call"))
+        ret.put("phoneState", hasPermission("phoneState"))
+        call.resolve(ret)
+    }
+
+    @PluginMethod
+    fun requestPermissions(call: PluginCall) {
+        pluginRequestPermissions(arrayOf("call", "phoneState"), call, "onPermissionsResult")
+    }
+
+    @PermissionCallback
+    fun onPermissionsResult(call: PluginCall) {
+        val ret = JSObject()
+        ret.put("call", hasPermission("call"))
+        ret.put("phoneState", hasPermission("phoneState"))
+        call.resolve(ret)
+    }
+
+    private var selectedSimSlot: Int = 0
+
+    @PluginMethod
     fun selectSIM(call: PluginCall) {
-        val simSlot = call.getInt("simSlot")
-        if (simSlot == null) {
-            call.reject("SIM slot is required")
-            return
-        }
-
-        // Store selected SIM preference
-        val prefs = context.getSharedPreferences("flowpay_prefs", 0)
-        prefs.edit().putInt("selected_sim_slot", simSlot).apply()
-
+        selectedSimSlot = call.getInt("simSlot", 0)
         call.resolve()
     }
 
     @PluginMethod
-    fun isUSSDSupported(call: PluginCall) {
-        val telephonyManager = context.getSystemService(TelephonyManager::class.java)
-        val isSupported = telephonyManager?.phoneType != TelephonyManager.PHONE_TYPE_NONE
-        
-        val result = JSONObject().apply {
-            put("supported", isSupported)
-            put("phoneType", telephonyManager?.phoneType ?: 0)
+    @RequiresPermission(Manifest.permission.CALL_PHONE)
+    fun dialUSSD(call: PluginCall) {
+        if (!hasPermission("call")) {
+            call.reject("CALL_PHONE permission not granted")
+            return
         }
-        
-        call.resolve(result)
-    }
+        val raw = call.getString("ussdCode") ?: run {
+            call.reject("ussdCode is required")
+            return
+        }
+        val encoded = Uri.encode(raw)
+        val uri = Uri.parse("tel:$encoded")
 
-    @PermissionCallback
-    private fun phonePermissionCallback(call: PluginCall) {
-        if (hasPhonePermission()) {
-            // Retry the original call
-            when (call.methodName) {
-                "dialUSSD" -> dialUSSD(call)
-                "getDualSimInfo" -> getDualSimInfo(call)
-                else -> call.resolve()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val telecom = activity.getSystemService(TelecomManager::class.java)
+                val bundle = android.os.Bundle()
+                // Attempt to select SIM by account handle when possible
+                try {
+                    val sm = activity.getSystemService(SubscriptionManager::class.java)
+                    val subs = sm.activeSubscriptionInfoList ?: emptyList()
+                    val index = if (selectedSimSlot in subs.indices) selectedSimSlot else 0
+                    if (subs.isNotEmpty()) {
+                        val sub = subs[index]
+                        val handles: List<PhoneAccountHandle> = telecom.callCapablePhoneAccounts
+                        val match = handles.firstOrNull { it.id?.contains(sub.subscriptionId.toString()) == true }
+                        if (match != null) {
+                            bundle.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, match)
+                        }
+                    }
+                } catch (_: Exception) { }
+
+                telecom.placeCall(uri, bundle)
+            } else {
+                val intent = Intent(Intent.ACTION_CALL, uri)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                activity.startActivity(intent)
             }
-        } else {
-            call.reject("Phone permission denied")
-        }
-    }
 
-    private fun hasPhonePermission(): Boolean {
-        return ActivityCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED &&
-               ActivityCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+            call.resolve()
+        } catch (e: SecurityException) {
+            call.reject("CALL_PHONE permission not granted")
+        } catch (e: Exception) {
+            call.reject("Failed to dial USSD: ${e.message}")
+        }
     }
 }

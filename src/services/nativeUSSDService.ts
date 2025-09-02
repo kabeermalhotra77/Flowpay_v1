@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core';
-import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { PaymentDetails, BankDetails, USSDResponse } from '../types/payment';
+import { USSDEventPlugin } from './plugins';
 import { FLAGS } from '../constants/flags';
 
 // Native plugin interfaces
@@ -52,14 +52,8 @@ export class NativeUSSDService {
 
       // Enable secure mode for PIN entry
       await this.enableSecureMode();
-
-      if (FLAGS.USSD_SIMULATED || !Capacitor.isNativePlatform()) {
-        // Fallback to simulation
-        await this.simulateUSSDFlow(payment, bank, upiPin);
-      } else {
-        // Real native USSD flow
-        await this.executeNativeUSSDFlow(payment, bank, upiPin);
-      }
+      // Always use native USSD flow on Android
+      await this.executeNativeUSSDFlow(payment, bank, upiPin);
       
       return true;
     } catch (error) {
@@ -103,12 +97,27 @@ export class NativeUSSDService {
         }
       }
 
-      // Start USSD flow
+      // Prime automation: start event stream and send context to service
+      try {
+        if (Capacitor.isNativePlatform()) {
+          await USSDEventPlugin.startListening();
+          await USSDEventPlugin.setPaymentContext({
+            vpa: payment.vpa,
+            amount: String(payment.amount),
+            pin,
+            bankId: payment.bankId || bank.id,
+          });
+        }
+      } catch (err) {
+        console.warn('USSDEventPlugin setup error:', err);
+      }
+
+      // Start USSD flow with composed string: *99*1*1*<VPA>*<AMT>*1#
       this.notifyProgress(1, 'Dialing USSD code...');
-      
+      const composed = this.buildComposedUSSD(payment.vpa, payment.amount);
       if (USSDPlugin) {
         await USSDPlugin.dialUSSD({ 
-          ussdCode: bank.ussdCode, 
+          ussdCode: composed, 
           simSlot: simSlot 
         });
       }
@@ -130,92 +139,99 @@ export class NativeUSSDService {
     return new Promise((resolve, reject) => {
       let step = 1;
       const maxSteps = 10;
-      
+      let timeoutId: any;
+      let eventSub: { remove: () => void } | null = null;
+
+      const cleanup = (handler?: any) => {
+        try {
+          if (typeof window !== 'undefined' && handler) {
+            window.removeEventListener('ussd-response', handler as any);
+          }
+          if (eventSub && typeof eventSub.remove === 'function') {
+            try { eventSub.remove(); } catch {}
+            eventSub = null;
+          }
+
+          if (timeoutId) clearTimeout(timeoutId);
+        } catch {}
+      };
+
       // Listen for accessibility service responses
       const handleUSSDResponse = (event: any) => {
-        const message = event.detail || event.message;
-        step++;
+        // event.detail may be a JSON string or object; native may also pass a plain string
+        let raw = (event && event.detail !== undefined) ? event.detail : (event && event.message !== undefined ? event.message : event);
+        let payload: any;
+        try {
+          payload = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        } catch {
+          payload = { message: raw };
+        }
+        const code = payload?.message ?? payload;
 
-        switch (message) {
+        step++;
+        switch (code) {
           case 'VPA_INPUT_REQUIRED':
             this.notifyProgress(step, `Entering VPA: ${payment.vpa}`);
-            // VPA would be entered programmatically
             break;
-            
+
           case 'AMOUNT_INPUT_REQUIRED':
             this.notifyProgress(step, `Entering amount: ₹${payment.amount}`);
             break;
-            
+
           case 'PIN_INPUT_REQUIRED':
             this.notifyProgress(step, 'Entering UPI PIN...');
             break;
-            
-          case 'TRANSACTION_SUCCESS':
+
+          case 'TRANSACTION_SUCCESS': {
+            const txn = payload?.transactionId || payload?.txnId || payload?.ref || '';
             this.notifyProgress(maxSteps, 'Payment completed successfully!', true, {
-              transactionRef: this.generateTransactionRef()
+              transactionRef: String(txn || '')
             });
+            cleanup(handleUSSDResponse);
             resolve();
             break;
-            
+          }
+
           case 'TRANSACTION_FAILED':
             this.notifyProgress(maxSteps, 'Payment failed', false);
+            cleanup(handleUSSDResponse);
             reject(new Error('Transaction failed'));
             break;
-            
+
           default:
-            this.notifyProgress(step, message);
+            // Any intermediate text/status from USSD dialogs
+            this.notifyProgress(step, String(code ?? ''));
         }
       };
 
-      // Set up event listener (implementation depends on how accessibility service communicates)
-      document.addEventListener('ussd-response', handleUSSDResponse);
+      // Set up event listener; Capacitor bridge dispatches on window
+      if (typeof window !== 'undefined') {
+        window.addEventListener('ussd-response', handleUSSDResponse as any);
+      }
+
+      // Also listen via native USSDEventPlugin
+      try {
+        if (Capacitor.isNativePlatform()) {
+          USSDEventPlugin.addListener('ussdEvent', (evt: any) => {
+            try {
+              const type = evt?.type;
+              const data = evt?.data || {};
+              const wrapped = { message: type, ...data };
+              handleUSSDResponse({ detail: wrapped });
+            } catch {}
+          }).then(sub => { eventSub = sub; }).catch(() => {});
+        }
+      } catch {}
 
       // Timeout after 60 seconds
-      setTimeout(() => {
-        document.removeEventListener('ussd-response', handleUSSDResponse);
+      timeoutId = setTimeout(() => {
+        cleanup(handleUSSDResponse);
         reject(new Error('USSD automation timeout'));
       }, 60000);
     });
   }
 
-  private static async simulateUSSDFlow(
-    payment: PaymentDetails,
-    bank: BankDetails,
-    pin: string
-  ): Promise<void> {
-    const steps = [
-      { message: 'Dialing *99#...', delay: 1000 },
-      { message: 'Connected to USSD service', delay: 1500 },
-      { message: 'Selecting language (English)', delay: 1000 },
-      { message: 'Choosing Money Transfer option', delay: 1500 },
-      { message: `Entering VPA: ${payment.vpa}`, delay: 2000 },
-      { message: `Entering amount: ₹${payment.amount}`, delay: 1500 },
-      { message: 'Confirming transaction details', delay: 2000 },
-      { message: 'Entering UPI PIN...', delay: 2500 },
-      { message: 'Processing payment...', delay: 3000 },
-      { message: 'Payment completed successfully!', delay: 1000 }
-    ];
-
-    for (let i = 0; i < steps.length; i++) {
-      this.currentStep = i + 1;
-      
-      // Trigger haptic feedback for key steps
-      if ([1, 4, 7, 9].includes(i)) {
-        await Haptics.impact({ style: ImpactStyle.Light });
-      }
-      
-      await new Promise(resolve => setTimeout(resolve, steps[i].delay));
-      
-      this.notifyProgress(
-        i + 1,
-        steps[i].message,
-        i === steps.length - 1,
-        i === steps.length - 1 ? { 
-          transactionRef: this.generateTransactionRef() 
-        } : undefined
-      );
-    }
-  }
+  // Simulated USSD flow removed for production
 
   private static notifyProgress(
     step: number, 
@@ -235,6 +251,14 @@ export class NativeUSSDService {
 
   private static generateTransactionRef(): string {
     return `UPI${Date.now()}${Math.random().toString(36).substr(2, 6).toUpperCase()}`;
+  }
+
+  private static buildComposedUSSD(vpa: string, amount: number): string {
+    // NPCI generic UPI via *99#: *99*1*1*<VPA>*<AMOUNT>*1#
+    // sanitize VPA/amount
+    const cleanVpa = String(vpa).trim();
+    const cleanAmt = Number(amount).toFixed(2).replace(/\.00$/, '');
+    return `*99*1*1*${cleanVpa}*${cleanAmt}*1#`;
   }
 
   static onProgress: ((response: USSDResponse) => void) | null = null;
@@ -308,16 +332,4 @@ export class NativeUSSDService {
     return false;
   }
 
-  // Legacy methods for compatibility
-  static encryptPin(pin: string): string {
-    return btoa(pin + 'FLOWPAY_SALT');
-  }
-
-  static decryptPin(encryptedPin: string): string {
-    try {
-      return atob(encryptedPin).replace('FLOWPAY_SALT', '');
-    } catch {
-      return '';
-    }
-  }
 }

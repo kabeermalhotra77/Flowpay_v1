@@ -8,6 +8,7 @@ import { StorageService } from '@/services/storage';
 import { QRScannerService } from '@/services/qrScanner';
 import { BANKS } from '@/constants/banks';
 import { AmountInputDialog } from './AmountInputDialog';
+import { toast } from 'sonner';
 
 interface MainScreenProps {
   profile: UserProfile;
@@ -48,7 +49,7 @@ export function MainScreen({ profile, onStartPayment, onShowSettings }: MainScre
       // Check camera permission first
       const hasPermission = await QRScannerService.checkCameraPermission();
       if (!hasPermission) {
-        console.log('Camera permission denied, using mock data');
+        console.log('Camera permission denied.');
       }
       
       // Try real camera scan first
@@ -56,17 +57,10 @@ export function MainScreen({ profile, onStartPayment, onShowSettings }: MainScre
       try {
         qrData = await QRScannerService.scanQRCode();
       } catch (error) {
-        console.log('Camera scan failed, showing options...');
-        
-        // Offer alternatives if camera fails
-        const useMock = confirm('Camera unavailable. Would you like to:\n- OK: Use demo payment\n- Cancel: Try again');
-        
-        if (useMock) {
-          qrData = QRScannerService.mockQRScan();
-        } else {
-          setIsScanning(false);
-          return;
-        }
+        console.log('Camera scan failed.');
+        toast.error('QR scan failed. Please try again.');
+        setIsScanning(false);
+        return;
       }
       
       console.log('QR data received:', qrData);
@@ -77,11 +71,11 @@ export function MainScreen({ profile, onStartPayment, onShowSettings }: MainScre
         setShowAmountDialog(true);
       } else {
         console.log('No QR data received');
-        alert('No valid QR code detected. Please try again.');
+        toast.error('No valid QR code detected. Please try again.');
       }
     } catch (error) {
       console.error('QR Scan failed:', error);
-      alert('QR scan failed. Please try again.');
+      toast.error('QR scan failed. Please try again.');
     } finally {
       setIsScanning(false);
     }

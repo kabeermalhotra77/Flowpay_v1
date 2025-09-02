@@ -1,73 +1,80 @@
-# Welcome to your Lovable project
+# FlowPay USSD Offline (Android)
 
-## Project info
+End-to-end UPI payments over USSD using a React + TypeScript frontend and Android native automation. Builds a composed USSD string and automates dialogs via an Accessibility Service. PIN is encrypted using Android Keystore (AES-GCM).
 
-**URL**: https://lovable.dev/projects/30d76b92-93f2-4617-b900-2d4791287e0c
+## Features
 
-## How can I edit this code?
+- React 18 + Vite + Tailwind + shadcn/ui
+- Capacitor 6 Android app wrapper
+- USSD dialing via native plugin, dual-SIM support
+- Accessibility Service automation of USSD dialogs
+- Android Keystore–backed PIN encryption (AES-GCM)
+- Real-time USSD event bridge to React UI
 
-There are several ways of editing your application.
+## Prerequisites
 
-**Use Lovable**
+- Node.js 18+ and npm
+- Android Studio (SDK + platform tools)
 
-Simply visit the [Lovable Project](https://lovable.dev/projects/30d76b92-93f2-4617-b900-2d4791287e0c) and start prompting.
+## Setup
 
-Changes made via Lovable will be committed automatically to this repo.
-
-**Use your preferred IDE**
-
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
-
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
-
-Follow these steps:
-
-```sh
-# Step 1: Clone the repository using the project's Git URL.
-git clone <YOUR_GIT_URL>
-
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
-
-# Step 3: Install the necessary dependencies.
-npm i
-
-# Step 4: Start the development server with auto-reloading and an instant preview.
-npm run dev
+```bash
+cd flow-ussd-offline
+npm install
+npm run build
+npx cap sync android
 ```
 
-**Edit a file directly in GitHub**
+Open Android in Android Studio:
 
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
+```bash
+npx cap open android
+```
 
-**Use GitHub Codespaces**
+Run on a device, then in the app:
+- Complete setup and enable the “FlowPay USSD Accessibility Service” in system Accessibility settings when prompted.
 
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
+## Development
 
-## What technologies are used for this project?
+```bash
+npm run dev        # start Vite dev server
+npx cap sync android
+npx cap open android
+```
 
-This project is built with:
+## Publishing to GitHub
 
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
+Initialize and push to your repo (HTTPS):
 
-## How can I deploy this project?
+```bash
+git init
+git branch -M main
+git add .
+git commit -m "Initial commit: FlowPay USSD Offline"
+git remote add origin https://github.com/kabeermalhotra77/Flowpay_v1.git
+git push -u origin main
+```
 
-Simply open [Lovable](https://lovable.dev/projects/30d76b92-93f2-4617-b900-2d4791287e0c) and click on Share -> Publish.
+If the remote already has commits, either merge:
 
-## Can I connect a custom domain to my Lovable project?
+```bash
+git pull origin main --allow-unrelated-histories
+# resolve conflicts if any
+git push
+```
 
-Yes, you can!
+…or force push (overwrites remote):
 
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
+```bash
+git push -u origin main -f
+```
 
-Read more here: [Setting up a custom domain](https://docs.lovable.dev/tips-tricks/custom-domain#step-by-step-guide)
+## Security Notes
+
+- Do not commit signing keys or keystores (`*.keystore`, `*.jks`).
+- PIN is never stored in plaintext; it is encrypted with a hardware-backed key when available (AES-GCM in Android Keystore).
+- Enable FLAG_SECURE for sensitive screens is supported by the SecureUi plugin.
+
+## License
+
+Add a license of your choice (MIT/Apache-2.0). If you want, I can add MIT by default.

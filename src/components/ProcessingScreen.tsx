@@ -6,6 +6,7 @@ import { CheckCircle, XCircle, Loader2, ArrowLeft, Receipt } from 'lucide-react'
 import { PaymentDetails, UserProfile, BankDetails, USSDResponse } from '@/types/payment';
 import { StorageService } from '@/services/storage';
 import { USSDService } from '@/services/ussdService';
+import { SecurePINStorage } from '@/services/securityManager';
 import { BANKS } from '@/constants/banks';
 
 interface ProcessingScreenProps {
@@ -64,7 +65,8 @@ export function ProcessingScreen({
         setBank(currentBank);
       }
 
-      const upiPin = profile.upiPin ? USSDService.decryptPin(profile.upiPin) : '';
+      // Retrieve decrypted PIN just-in-time from secure storage
+      const upiPin = await SecurePINStorage.retrievePIN() || '';
       
       console.log('Initiating payment with bank:', currentBank.name);
       console.log('Payment data:', paymentData);

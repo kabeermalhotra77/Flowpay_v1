@@ -7,15 +7,31 @@ export class StorageService {
   private static readonly UPI_PIN_KEY = 'upi_pin_encrypted';
 
   static async saveUserProfile(profile: UserProfile): Promise<void> {
-    await Preferences.set({
-      key: this.USER_PROFILE_KEY,
-      value: JSON.stringify(profile)
-    });
+    console.log('StorageService: Saving user profile:', profile);
+    try {
+      await Preferences.set({
+        key: this.USER_PROFILE_KEY,
+        value: JSON.stringify(profile)
+      });
+      console.log('StorageService: Profile saved successfully');
+    } catch (error) {
+      console.error('StorageService: Error saving profile:', error);
+      throw error;
+    }
   }
 
   static async getUserProfile(): Promise<UserProfile | null> {
-    const { value } = await Preferences.get({ key: this.USER_PROFILE_KEY });
-    return value ? JSON.parse(value) : null;
+    console.log('StorageService: Getting user profile...');
+    try {
+      const { value } = await Preferences.get({ key: this.USER_PROFILE_KEY });
+      console.log('StorageService: Raw value from preferences:', value);
+      const result = value ? JSON.parse(value) : null;
+      console.log('StorageService: Parsed profile:', result);
+      return result;
+    } catch (error) {
+      console.error('StorageService: Error getting profile:', error);
+      throw error;
+    }
   }
 
   static async savePaymentHistory(payments: PaymentDetails[]): Promise<void> {

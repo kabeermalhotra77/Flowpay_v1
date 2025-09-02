@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -8,7 +9,8 @@ import { Smartphone, CreditCard, Shield } from 'lucide-react';
 import { BANKS } from '@/constants/banks';
 import { StorageService } from '@/services/storage';
 import { UserProfile } from '@/types/payment';
-import { USSDService } from '@/services/ussdService';
+import { SecurePINStorage } from '@/services/securityManager';
+import { PermissionsCard, PermissionsState } from './PermissionsCard';
 
 interface SetupScreenProps {
   onSetupComplete: (profile: UserProfile) => void;
@@ -21,23 +23,28 @@ export function SetupScreen({ onSetupComplete }: SetupScreenProps) {
   const [confirmPin, setConfirmPin] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [permState, setPermState] = useState<PermissionsState>({ camera: 'unknown', phone: 'unknown', accessibility: 'unknown' });
 
   useEffect(() => {
+    console.log('SetupScreen: Component mounted');
     loadExistingProfile();
   }, []);
 
   const loadExistingProfile = async () => {
+    console.log('SetupScreen: Loading existing profile...');
     try {
       const profile = await StorageService.getUserProfile();
+      console.log('SetupScreen: Profile loaded:', profile);
       if (profile) {
         setMobileNumber(profile.mobileNumber);
         setSelectedBankId(profile.selectedBankId);
         if (profile.isSetupComplete) {
+          console.log('SetupScreen: Profile is complete, calling onSetupComplete');
           onSetupComplete(profile);
         }
       }
     } catch (error) {
-      console.error('Failed to load profile:', error);
+      console.error('SetupScreen: Failed to load profile:', error);
     }
   };
 
@@ -52,6 +59,16 @@ export function SetupScreen({ onSetupComplete }: SetupScreenProps) {
 
   const handleSubmit = async () => {
     setError('');
+
+    // On Android, ensure required permissions are granted
+    if (Capacitor.isNativePlatform()) {
+      const cameraOk = permState.camera === 'granted';
+      const phoneOk = permState.phone === 'granted';
+      if (!cameraOk || !phoneOk) {
+        setError('Please grant Camera and Phone permissions to continue');
+        return;
+      }
+    }
 
     if (!validateMobileNumber(mobileNumber)) {
       setError('Please enter a valid 10-digit mobile number');
@@ -76,12 +93,14 @@ export function SetupScreen({ onSetupComplete }: SetupScreenProps) {
     setIsLoading(true);
 
     try {
-      const encryptedPin = USSDService.encryptPin(upiPin);
-      
+      // Store PIN securely using Android Keystore (via native plugin)
+      await SecurePINStorage.storePIN(upiPin);
+
       const profile: UserProfile = {
         mobileNumber,
         selectedBankId,
-        upiPin: encryptedPin,
+        // PIN is stored securely in native keystore-backed storage
+        upiPin: undefined,
         isSetupComplete: true
       };
 
@@ -107,6 +126,11 @@ export function SetupScreen({ onSetupComplete }: SetupScreenProps) {
             <h1 className="text-2xl font-bold mb-2">Setup FlowPay</h1>
             <p className="text-primary-foreground/80">Configure your UPI payments</p>
           </div>
+        </div>
+
+        {/* Permissions section */}
+        <div className="p-4 pt-6">
+          <PermissionsCard onStatusChange={setPermState} />
         </div>
 
         {/* Setup Form */}
@@ -208,12 +232,6 @@ export function SetupScreen({ onSetupComplete }: SetupScreenProps) {
             </CardContent>
           </Card>
 
-          {error && (
-            <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3">
-              <p className="text-destructive text-sm">{error}</p>
-            </div>
-          )}
-
           <Button 
             onClick={handleSubmit} 
             disabled={isLoading}
@@ -221,6 +239,12 @@ export function SetupScreen({ onSetupComplete }: SetupScreenProps) {
           >
             {isLoading ? 'Setting up...' : 'Complete Setup'}
           </Button>
+
+          {error && (
+            <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 mt-2">
+              <p className="text-destructive text-sm">{error}</p>
+            </div>
+          )}
         </div>
       </div>
     </div>

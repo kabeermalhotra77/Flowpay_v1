@@ -1,4 +1,3 @@
-import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { QRData } from '../types/payment';
 import { BrowserMultiFormatReader } from '@zxing/library';
 
@@ -7,49 +6,11 @@ export class QRScannerService {
 
   static async scanQRCode(): Promise<QRData | null> {
     try {
-      console.log('Starting camera for QR scan...');
-      
-      // Try to use live camera stream first for better UX
-      try {
-        const qrData = await this.scanWithMediaStream();
-        if (qrData) {
-          console.log('QR scanned from live stream:', qrData);
-          return qrData;
-        }
-      } catch (streamError) {
-        console.log('Live stream scan failed, falling back to photo capture:', streamError);
-      }
-      
-      // Fallback to photo capture
-      const image = await Camera.getPhoto({
-        quality: 90,
-        allowEditing: false,
-        resultType: CameraResultType.DataUrl,
-        source: CameraSource.Camera,
-        saveToGallery: false,
-        promptLabelHeader: 'Scan QR Code',
-        promptLabelPhoto: 'Take Photo',
-        promptLabelPicture: 'Select from Gallery'
-      });
-
-      console.log('Photo captured, processing...');
-
-      if (image.dataUrl) {
-        const qrData = await this.parseQRFromImage(image.dataUrl);
-        console.log('QR parsing result:', qrData);
-        return qrData;
-      }
-      
-      console.log('No image data received');
-      return null;
+      console.log('Starting live camera stream for QR scan...');
+      const qrData = await this.scanWithMediaStream();
+      return qrData;
     } catch (error) {
       console.error('QR Scan error:', error);
-      
-      // If camera fails, offer mock data for testing
-      if (confirm('Camera not available. Use test payment data instead?')) {
-        return this.mockQRScan();
-      }
-      
       throw new Error('Failed to scan QR code');
     }
   }
@@ -78,21 +39,6 @@ export class QRScannerService {
       return null;
     } catch (error) {
       console.error('QR Parse error:', error);
-      
-      // Try to extract any UPI-like strings from manual input
-      if (confirm('Could not read QR code. Enter UPI ID manually?')) {
-        const manualVPA = prompt('Enter UPI ID (e.g., merchant@paytm):');
-        const manualAmount = prompt('Enter amount (optional):');
-        
-        if (manualVPA) {
-          return {
-            vpa: manualVPA,
-            amount: manualAmount ? parseFloat(manualAmount) : undefined,
-            description: 'Manual Entry'
-          };
-        }
-      }
-      
       return null;
     }
   }
@@ -186,31 +132,7 @@ export class QRScannerService {
     }
   }
 
-  // For testing - simulate QR scan
-  static mockQRScan(): QRData {
-    const mockOptions = [
-      {
-        vpa: 'merchant@paytm',
-        amount: 100,
-        description: 'Coffee Shop Payment',
-        merchantName: 'Cafe Delight'
-      },
-      {
-        vpa: 'shop@phonepe',
-        amount: 250,
-        description: 'Grocery Purchase',
-        merchantName: 'Fresh Mart'
-      },
-      {
-        vpa: 'vendor@gpay',
-        amount: 50,
-        description: 'Snacks',
-        merchantName: 'Street Food Corner'
-      }
-    ];
-    
-    return mockOptions[Math.floor(Math.random() * mockOptions.length)];
-  }
+  // Mock/demo QR paths removed
 
   // Live camera stream scanner for better UX
   static async scanWithMediaStream(): Promise<QRData | null> {
@@ -339,54 +261,12 @@ export class QRScannerService {
         margin: 16px 24px 24px;
       `;
 
-      // Create buttons container
-      const buttonsContainer = document.createElement('div');
-      buttonsContainer.style.cssText = `
-        padding: 0 24px 24px;
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-      `;
-
-      const scanPhotoBtn = document.createElement('button');
-      scanPhotoBtn.textContent = 'Scan from photo (camera)';
-      scanPhotoBtn.style.cssText = `
-        background: #3b82f6;
-        color: white;
-        border: none;
-        padding: 12px 24px;
-        border-radius: 8px;
-        font-size: 16px;
-        font-weight: 500;
-        cursor: pointer;
-        transition: background-color 0.2s;
-      `;
-      scanPhotoBtn.onmouseover = () => scanPhotoBtn.style.backgroundColor = '#2563eb';
-      scanPhotoBtn.onmouseout = () => scanPhotoBtn.style.backgroundColor = '#3b82f6';
-
-      const demoBtn = document.createElement('button');
-      demoBtn.textContent = 'Use Demo QR Code';
-      demoBtn.style.cssText = `
-        background: #f3f4f6;
-        color: #374151;
-        border: 1px solid #d1d5db;
-        padding: 12px 24px;
-        border-radius: 8px;
-        font-size: 16px;
-        font-weight: 500;
-        cursor: pointer;
-        transition: background-color 0.2s;
-      `;
-      demoBtn.onmouseover = () => demoBtn.style.backgroundColor = '#e5e7eb';
-      demoBtn.onmouseout = () => demoBtn.style.backgroundColor = '#f3f4f6';
-
-      buttonsContainer.appendChild(scanPhotoBtn);
-      buttonsContainer.appendChild(demoBtn);
+      // Buttons container removed (live scan only)
 
       modal.appendChild(header);
       modal.appendChild(cameraContainer);
       modal.appendChild(instruction);
-      modal.appendChild(buttonsContainer);
+      // No buttons for photo/demo; live scan only
       overlay.appendChild(modal);
       document.body.appendChild(overlay);
       
@@ -403,42 +283,9 @@ export class QRScannerService {
         reject(new Error('User cancelled scan'));
       };
 
-      // Handle scan from photo button
-      scanPhotoBtn.onclick = async () => {
-        cleanup();
-        try {
-          // Use Capacitor camera to take photo
-          const image = await Camera.getPhoto({
-            quality: 90,
-            allowEditing: false,
-            resultType: CameraResultType.DataUrl,
-            source: CameraSource.Camera,
-            saveToGallery: false,
-            promptLabelHeader: 'Scan QR Code',
-            promptLabelPhoto: 'Take Photo',
-            promptLabelPicture: 'Select from Gallery'
-          });
+      // Photo capture path removed
 
-          if (image.dataUrl) {
-            const qrData = await this.parseQRFromImage(image.dataUrl);
-            if (qrData) {
-              resolve(qrData);
-            } else {
-              reject(new Error('No QR code found in photo'));
-            }
-          } else {
-            reject(new Error('No photo captured'));
-          }
-        } catch (error) {
-          reject(error);
-        }
-      };
-
-      // Handle demo button
-      demoBtn.onclick = () => {
-        cleanup();
-        resolve(this.mockQRScan());
-      };
+      // Demo button removed
       
       // Start camera
       navigator.mediaDevices.getUserMedia({ 

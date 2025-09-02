@@ -1,24 +1,10 @@
 import { Capacitor } from '@capacitor/core';
 import { Camera } from '@capacitor/camera';
 import { toast } from 'sonner';
+import { USSDPlugin, AccessibilityPlugin } from './plugins';
 
 // Native plugin interfaces for permissions
-interface USSDPlugin {
-  isUSSDSupported(): Promise<{ supported: boolean }>;
-}
-
-interface AccessibilityPlugin {
-  isAccessibilityServiceEnabled(): Promise<{ enabled: boolean }>;
-  requestAccessibilityPermission(): Promise<{ message: string }>;
-  openAccessibilitySettings(): Promise<void>;
-}
-
-// Get native plugins
-const USSDPlugin = Capacitor.isNativePlatform() ? 
-  (Capacitor as any).Plugins.USSDPlugin as USSDPlugin : null;
-
-const AccessibilityPlugin = Capacitor.isNativePlatform() ? 
-  (Capacitor as any).Plugins.AccessibilityPlugin as AccessibilityPlugin : null;
+// Native plugin proxies are provided by registerPlugin in ./plugins
 
 export interface PermissionStatus {
   camera: boolean;
@@ -79,11 +65,8 @@ export class PermissionService {
     }
 
     try {
-      if (USSDPlugin) {
-        const result = await USSDPlugin.isUSSDSupported();
-        return result.supported;
-      }
-      return false;
+      const perms = await USSDPlugin.checkPermissions();
+      return !!perms.call;
     } catch (error) {
       console.error('Error checking phone permission:', error);
       return false;
@@ -96,10 +79,18 @@ export class PermissionService {
       return false;
     }
 
-    // Phone permission is requested automatically when trying to dial USSD
-    // The actual permission request happens in the native USSD plugin
-    toast.info('Phone permission will be requested when making payments');
-    return true;
+    try {
+      const after = await USSDPlugin.requestPermissions();
+      const granted = !!after.call;
+      if (!granted) {
+        toast.error('Phone permission is required for USSD payments');
+      }
+      return granted;
+    } catch (error) {
+      console.error('Error requesting phone permission:', error);
+      toast.error('Failed to request phone permission');
+      return false;
+    }
   }
 
   static async checkAccessibilityPermission(): Promise<boolean> {
@@ -108,11 +99,8 @@ export class PermissionService {
     }
 
     try {
-      if (AccessibilityPlugin) {
-        const result = await AccessibilityPlugin.isAccessibilityServiceEnabled();
-        return result.enabled;
-      }
-      return false;
+      const result = await AccessibilityPlugin.isAccessibilityServiceEnabled();
+      return result.enabled;
     } catch (error) {
       console.error('Error checking accessibility permission:', error);
       return false;
@@ -126,15 +114,11 @@ export class PermissionService {
     }
 
     try {
-      if (AccessibilityPlugin) {
-        const result = await AccessibilityPlugin.requestAccessibilityPermission();
-        toast.info(result.message);
-        
-        // Open accessibility settings
-        await AccessibilityPlugin.openAccessibilitySettings();
-        return false; // User needs to manually enable in settings
-      }
-      return false;
+      const result = await AccessibilityPlugin.requestAccessibilityPermission();
+      if (result?.message) toast.info(result.message);
+      // Open accessibility settings so user can toggle the service
+      await AccessibilityPlugin.openAccessibilitySettings();
+      return false; // User must enable in settings manually
     } catch (error) {
       console.error('Error requesting accessibility permission:', error);
       toast.error('Failed to request accessibility permission');

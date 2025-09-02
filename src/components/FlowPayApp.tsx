@@ -14,7 +14,17 @@ export function FlowPayApp() {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    console.log('FlowPayApp: useEffect triggered');
     initializeApp();
+    
+    // Add a timeout to prevent infinite loading
+    const timeout = setTimeout(() => {
+      console.log('FlowPayApp: Loading timeout reached, forcing setup screen');
+      setIsLoading(false);
+      setCurrentScreen('setup');
+    }, 5000); // 5 second timeout
+    
+    return () => clearTimeout(timeout);
   }, []);
 
   const initializeApp = async () => {
@@ -68,17 +78,23 @@ export function FlowPayApp() {
               <div className="w-8 h-8 bg-primary-foreground rounded-full"></div>
             </div>
             <p className="text-lg font-semibold">Loading FlowPay...</p>
+            <p className="text-sm text-muted-foreground mt-2">Please wait...</p>
           </div>
         </div>
       </div>
     );
   }
 
+  // Debug fallback - show current state
+  console.log('FlowPayApp: Rendering screen:', currentScreen, 'Profile:', userProfile);
+
   switch (currentScreen) {
     case 'setup':
+      console.log('FlowPayApp: Rendering SetupScreen');
       return <SetupScreen onSetupComplete={handleSetupComplete} />;
     
     case 'main':
+      console.log('FlowPayApp: Rendering MainScreen');
       return userProfile ? (
         <MainScreen 
           profile={userProfile}
@@ -90,6 +106,7 @@ export function FlowPayApp() {
       );
     
     case 'processing':
+      console.log('FlowPayApp: Rendering ProcessingScreen');
       return userProfile && currentPayment ? (
         <ProcessingScreen
           paymentData={currentPayment}
@@ -102,6 +119,7 @@ export function FlowPayApp() {
       );
     
     default:
+      console.log('FlowPayApp: Default case, rendering SetupScreen');
       return <SetupScreen onSetupComplete={handleSetupComplete} />;
   }
 }

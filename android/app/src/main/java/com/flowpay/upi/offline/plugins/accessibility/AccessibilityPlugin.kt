@@ -1,11 +1,10 @@
 package com.flowpay.upi.offline.plugins.accessibility
 
+import android.content.ComponentName
 import android.content.Intent
 import android.provider.Settings
 import android.text.TextUtils
-import com.getcapacitor.Plugin
-import com.getcapacitor.PluginCall
-import com.getcapacitor.PluginMethod
+import com.getcapacitor.*
 import com.getcapacitor.annotation.CapacitorPlugin
 
 @CapacitorPlugin(name = "AccessibilityPlugin")
@@ -13,84 +12,54 @@ class AccessibilityPlugin : Plugin() {
 
     @PluginMethod
     fun isAccessibilityServiceEnabled(call: PluginCall) {
-        val serviceName = "com.flowpay.upi.offline/com.flowpay.upi.offline.plugins.ussd.USSDAccessibilityService"
-        val enabled = isAccessibilitySettingsOn(serviceName)
-        
-        call.resolve(mapOf("enabled" to enabled))
+        val enabled = isServiceEnabled()
+        val ret = JSObject()
+        ret.put("enabled", enabled)
+        call.resolve(ret)
     }
 
     @PluginMethod
     fun openAccessibilitySettings(call: PluginCall) {
-        try {
-            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            }
-            context.startActivity(intent)
-            call.resolve()
-        } catch (e: Exception) {
-            call.reject("Failed to open accessibility settings: ${e.message}")
-        }
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        activity.startActivity(intent)
+        call.resolve()
     }
 
     @PluginMethod
     fun requestAccessibilityPermission(call: PluginCall) {
-        try {
-            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            }
-            context.startActivity(intent)
-            call.resolve(mapOf("message" to "Please enable FlowPay accessibility service in the settings"))
-        } catch (e: Exception) {
-            call.reject("Failed to request accessibility permission: ${e.message}")
-        }
+        // On Android, user must manually enable the service in settings
+        val ret = JSObject()
+        ret.put("message", "Please enable FlowPay USSD Accessibility Service in settings")
+        call.resolve(ret)
     }
 
     @PluginMethod
     fun getAccessibilityServiceStatus(call: PluginCall) {
-        val serviceName = "com.flowpay.upi.offline/com.flowpay.upi.offline.plugins.ussd.USSDAccessibilityService"
-        val enabled = isAccessibilitySettingsOn(serviceName)
-        
-        val result = mapOf(
-            "enabled" to enabled,
-            "serviceName" to serviceName,
-            "message" to if (enabled) "Accessibility service is enabled" else "Accessibility service is disabled"
-        )
-        
-        call.resolve(result)
+        val ret = JSObject()
+        ret.put("enabled", isServiceEnabled())
+        ret.put("serviceName", serviceId())
+        ret.put("message", if (isServiceEnabled()) "Enabled" else "Disabled")
+        call.resolve(ret)
     }
 
-    private fun isAccessibilitySettingsOn(service: String): Boolean {
-        var accessibilityEnabled = 0
-        val accessibilityFound = false
-        
-        try {
-            accessibilityEnabled = Settings.Secure.getInt(
-                context.contentResolver,
-                Settings.Secure.ACCESSIBILITY_ENABLED
-            )
-        } catch (e: Settings.SettingNotFoundException) {
-            // Accessibility setting not found
+    private fun isServiceEnabled(): Boolean {
+        val expected = serviceId()
+        val enabled = Settings.Secure.getInt(context.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1
+        if (!enabled) return false
+        val settingValue = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        val splitter = TextUtils.SimpleStringSplitter(':')
+        splitter.setString(settingValue)
+        while (splitter.hasNext()) {
+            val s = splitter.next()
+            if (s.equals(expected, ignoreCase = true)) return true
         }
-
-        val stringColonSplitter = TextUtils.SimpleStringSplitter(':')
-
-        if (accessibilityEnabled == 1) {
-            val settingValue = Settings.Secure.getString(
-                context.contentResolver,
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-            )
-            
-            settingValue?.let {
-                stringColonSplitter.setString(it)
-                while (stringColonSplitter.hasNext()) {
-                    val accessibilityService = stringColonSplitter.next()
-                    if (accessibilityService.equals(service, ignoreCase = true)) {
-                        return true
-                    }
-                }
-            }
-        }
-
         return false
     }
+
+    private fun serviceId(): String {
+        val cn = ComponentName(context, com.flowpay.upi.offline.services.FlowpayUssdAccessibilityService::class.java)
+        return cn.flattenToString()
+    }
 }
+
