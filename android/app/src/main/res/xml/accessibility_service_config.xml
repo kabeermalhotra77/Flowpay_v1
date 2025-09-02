@@ -5,5 +5,5 @@
     android:notificationTimeout="50"
     android:canRetrieveWindowContent="true"
     android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:packageNames="com.android.phone,com.android.server.telecom"
     android:description="FlowPay USSD Automation Service" />
-

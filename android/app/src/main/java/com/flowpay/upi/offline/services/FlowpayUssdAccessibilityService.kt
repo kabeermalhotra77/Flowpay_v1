@@ -44,7 +44,8 @@ class FlowpayUssdAccessibilityService : AccessibilityService() {
 
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
-            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 processUSSDScreenUpdate(event)
             }
         }
@@ -319,4 +320,3 @@ class FlowpayUssdAccessibilityService : AccessibilityService() {
         Log.d(TAG, "USSD Accessibility Service destroyed")
     }
 }
-

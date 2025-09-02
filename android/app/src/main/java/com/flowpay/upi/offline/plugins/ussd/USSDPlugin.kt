@@ -119,7 +119,14 @@ class USSDPlugin : Plugin() {
                     }
                 } catch (_: Exception) { }
 
-                telecom.placeCall(uri, bundle)
+                try {
+                    telecom.placeCall(uri, bundle)
+                } catch (e: Exception) {
+                    // Fallback to ACTION_CALL intent if direct placeCall fails on some devices
+                    val intent = Intent(Intent.ACTION_CALL, uri)
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    activity.startActivity(intent)
+                }
             } else {
                 val intent = Intent(Intent.ACTION_CALL, uri)
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

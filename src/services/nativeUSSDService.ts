@@ -116,10 +116,26 @@ export class NativeUSSDService {
       this.notifyProgress(1, 'Dialing USSD code...');
       const composed = this.buildComposedUSSD(payment.vpa, payment.amount);
       if (USSDPlugin) {
-        await USSDPlugin.dialUSSD({ 
-          ussdCode: composed, 
-          simSlot: simSlot 
-        });
+        // Retry with simple exponential backoff
+        let attempts = 0;
+        let lastError: any = null;
+        while (attempts < 3) {
+          try {
+            await USSDPlugin.dialUSSD({ 
+              ussdCode: composed, 
+              simSlot: simSlot 
+            });
+            lastError = null;
+            break;
+          } catch (err) {
+            lastError = err;
+            attempts++;
+            if (attempts >= 3) break;
+            const delay = 500 * Math.pow(2, attempts - 1);
+            await new Promise(r => setTimeout(r, delay));
+          }
+        }
+        if (lastError) throw lastError;
       }
 
       // Wait for accessibility service to handle automation
@@ -204,8 +220,8 @@ export class NativeUSSDService {
         }
       };
 
-      // Set up event listener; Capacitor bridge dispatches on window
-      if (typeof window !== 'undefined') {
+      // Set up event listener (web only); on native we rely on USSDEventPlugin
+      if (!Capacitor.isNativePlatform() && typeof window !== 'undefined') {
         window.addEventListener('ussd-response', handleUSSDResponse as any);
       }
 
@@ -257,7 +273,8 @@ export class NativeUSSDService {
     // NPCI generic UPI via *99#: *99*1*1*<VPA>*<AMOUNT>*1#
     // sanitize VPA/amount
     const cleanVpa = String(vpa).trim();
-    const cleanAmt = Number(amount).toFixed(2).replace(/\.00$/, '');
+    // Keep two decimals; native side encodes the full string for dialing
+    const cleanAmt = Number(amount).toFixed(2);
     return `*99*1*1*${cleanVpa}*${cleanAmt}*1#`;
   }
 
